@@ -1,10 +1,9 @@
 import os
-import asyncio
 import discord
 from discord.ext import commands
 from aiohttp import web
 
-# Defina os intents necessários (ative-os também no Discord Developer Portal)
+# Defina os intents necessários (ative os 3 no Portal do Discord > aba Bot)
 intents = discord.Intents.default()
 intents.presences = True
 intents.members = True
@@ -32,30 +31,24 @@ class MeuBot(commands.Bot):
 
     async def setup_hook(self):
         await start_webserver()
-        self.loop.create_task(self.status_loop())
-
-    async def status_loop(self):
-        await self.wait_until_ready()
-        while not self.is_closed():
-            await self.change_presence(
-                activity=discord.Game(name="Aventura em Lugunica")
-            )
-            await asyncio.sleep(60)
+        synced = await self.tree.sync()
+        print(f"Comandos de barra sincronizados: {len(synced)}")
 
     async def on_ready(self):
-        print(f"Logado como {self.user}")
+        print(f"Bot conectado como {self.user}")
 
 
 bot = MeuBot()
 
 
-@bot.command()
-async def ping(ctx):
-    await ctx.send(f"Pong! {round(bot.latency * 1000)}ms")
+@bot.tree.command(name="ping", description="Verifica se o bot está online")
+async def ping(interaction: discord.Interaction):
+    latencia = round(bot.latency * 1000)
+    await interaction.response.send_message(f"Pong! Latência: {latencia}ms")
 
 
-if __name__ == "__main__":
-    token = os.getenv("DISCORD_TOKEN")
-    if not token:
-        raise ValueError("A variável de ambiente DISCORD_TOKEN não foi definida.")
-    bot.run(token)
+token = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN")
+if not token:
+    raise ValueError("Token não encontrado. Verifique a variável de ambiente no Render.")
+
+bot.run(token)
