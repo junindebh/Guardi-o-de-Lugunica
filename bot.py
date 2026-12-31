@@ -1,176 +1,96 @@
+import os
 import discord
+from discord import app_commands
+from discord.ext import commands
+from aiohttp import web
+from motor.motor_asyncio import AsyncIOMotorClient
+
+from perfil_e_reset import registrar_comandos, montar_perfil_embed, PerfilView
+
+MONGO_URI = os.getenv("MONGO_URI")
+mongo_client = (
+    AsyncIOMotorClient(MONGO_URI, serverSelectionTimeoutMS=5000)
+    if MONGO_URI
+    else None
+)
 
 
-def truncar(texto: str | None, maximo: int = 950) -> str:
-    if not texto:
-        return "—"
-    texto = str(texto)
-    return texto if len(texto) <= maximo else f"{texto[: maximo - 3]}..."
+class LugunicaBot(commands.Bot):
+    def __init__(self):
+        intents = discord.Intents.default()
+        intents.members = True
+        super().__init__(command_prefix="!", intents=intents)
+        self.mongo_client = mongo_client
 
-
-def montar_perfil_embed(jogador: dict, aba: str = "geral") -> discord.Embed:
-    nome = jogador.get("nome") or "Jogador"
-    nivel = jogador.get("nivel", 1)
-    embed = discord.Embed(
-        title=f"{nome} • Nv. {nivel}",
-        color=discord.Color.blurple(),
-    )
-
-    if aba == "geral":
-        pg = jogador.get("pontos_gastos") or {}
-        companheiros = jogador.get("companheiros") or []
-        ativo_uid = jogador.get("companheiro_ativo_uid")
-        comp_ativo = next((c for c in companheiros if c.get("uid") == ativo_uid), None)
-
-        embed.description = "\n".join(
-            [
-                f"**XP:** {jogador.get('xp', 0)} • **Moedas:** {jogador.get('moedas', 0)} • **Mortes:** {jogador.get('mortes', 0)}",
-                f"**Raça/Elemento:** {jogador.get('raca') or '—'} / {jogador.get('elemento') or '—'}",
-                f"**Magia / Passiva:** {jogador.get('magia_inicial') or '—'} / {jogador.get('passiva') or '—'}",
-                f"**Alinhamento / Gênero:** {jogador.get('alinhamento') or '—'} / {jogador.get('genero') or '—'}",
-            ]
+    async def setup_hook(self):
+        registrar_comandos(
+            self.tree,
+            lambda interaction: self.mongo_client["lugunica_rpg"]["jogadores"],
         )
+        guild_id = os.getenv("GUILD_ID")
+        if guild_id:
+            guild = discord.Object(id=int(guild_id))
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+        else:
+            await self.tree.sync()
 
-        embed.add_field(
-            name="Status",
-            value="\n".join(
-                [
-                    f"HP: {jogador.get('hp_atual', 0)}/{jogador.get('hp_max', 0)}",
-                    f"Mana: {jogador.get('mana_atual', 0)}/{jogador.get('mana_max', 0)}",
-                    f"Estamina: {jogador.get('estamina_atual', 0)}/{jogador.get('estamina_max', 0)}",
-                    f"Miasma: {jogador.get('miasma', 0)}",
-                ]
-            ),
-            inline=True,
+
+bot = LugunicaBot()
+
+
+@bot.event
+async def on_ready():
+    print(f"Bot conectado como {bot.user} (ID: {bot.user.id})")
+
+
+@bot.tree.command(name="perfil", description="Mostra o perfil de um jogador em abas.")
+@app_commands.describe(usuario="Jogador para consultar (opcional)")
+async def perfil(interaction: discord.Interaction, usuario: discord.Member | None = None):
+    alvo = usuario or interaction.user
+    if not bot.mongo_client:
+        await interaction.response.send_message(
+            "Banco de dados não configurado no momento.", ephemeral=True
         )
+        return
 
-        embed.add_field(
-            name="Atributos",
-            value="\n".join(
-                [
-                    f"ATQ: {jogador.get('ataque', 0)} | DEF: {jogador.get('defesa', 0)}",
-                    f"AGI: {jogador.get('agilidade', 0)} | ESP: {jogador.get('espirito', 0)}",
-                    f"Livres: {jogador.get('pontos_livres', 0)}",
-                    (
-                        f"Gastos: VIT {pg.get('vitalidade', 0)}, ESP {pg.get('espirito', 0)}, "
-                        f"ATQ {pg.get('ataque', 0)}, DEF {pg.get('defesa', 0)}, AGI {pg.get('agilidade', 0)}"
-                    ),
-                ]
-            ),
-            inline=True,
+    colecao = bot.mongo_client["lugunica_rpg"]["jogadores"]
+    jogador = await colecao.find_one({"_id": alvo.id})
+    if not jogador:
+        await interaction.response.send_message(
+            f"Nenhum perfil encontrado para {alvo.mention}.", ephemeral=True
         )
+        return
 
-        if comp_ativo:
-            embed.add_field(
-                name="Companheiro Ativo",
-                value=f"{comp_ativo.get('especie_id')} (Nv. {comp_ativo.get('nivel', 1)}, {comp_ativo.get('xp', 0)} XP)",
-                inline=False,
-            )
-
-        missao = jogador.get("missao_od") or {}
-        if missao.get("titulo"):
-            corpo = f"{missao.get('descricao', '')}\nProgresso: {missao.get('progresso', 0)}/{missao.get('meta', 1)}"
-            embed.add_field(
-                name=f"Missão: {truncar(missao.get('titulo'), 120)}",
-                value=truncar(corpo, 900),
-                inline=False,
-            )
-
-    elif aba == "inventario":
-        inv = jogador.get("inventario") or {}
-        itens = [
-            f"• **{item}**: {qtd}"
-            for item, qtd in inv.items()
-            if (qtd or 0) > 0
-        ]
-        comps = [
-            f"• {c.get('especie_id')} ({c.get('tipo')}) — Nv. {c.get('nivel', 1)}"
-            for c in (jogador.get("companheiros") or [])
-        ]
-
-        embed.add_field(
-            name="Inventário",
-            value=truncar("\n".join(itens) if itens else "Sem itens no momento."),
-            inline=False,
-        )
-        embed.add_field(
-            name="Companheiros",
-            value=truncar("\n".join(comps) if comps else "Nenhum."),
-            inline=False,
-        )
-
-    elif aba == "coliseu":
-        col = jogador.get("coliseu") or {}
-        od = jogador.get("od_laguna") or {}
-        prot = jogador.get("protecao_divina") or {}
-
-        embed.add_field(
-            name="Coliseu",
-            value="\n".join(
-                [
-                    f"Glória: {col.get('gloria', 0)} | V/D: {col.get('vitorias', 0)}/{col.get('derrotas', 0)}",
-                    f"Streak: {col.get('streak', 0)} (Melhor: {col.get('melhor_streak', 0)})",
-                    f"X1: {col.get('vitorias_x1', 0)} | 2v2: {col.get('vitorias_2v2', 0)} | Arena: {col.get('vitorias_arena', 0)}",
-                ]
-            ),
-            inline=False,
-        )
-
-        prot_txt = (
-            f"Proteção: {prot.get('id')} (Nv. {prot.get('nivel', 1)})"
-            if prot.get("id")
-            else "Proteção: nenhuma"
-        )
-        embed.add_field(
-            name="Bênçãos & Od Laguna",
-            value="\n".join(
-                [
-                    prot_txt,
-                    f"Od Laguna: {od.get('favores', 0)} favores, {od.get('provacoes_concluidas', 0)} provações",
-                ]
-            ),
-            inline=False,
-        )
-
-    return embed
+    embed = montar_perfil_embed(jogador, "geral")
+    view = PerfilView(jogador, interaction.user.id, "geral")
+    await interaction.response.send_message(embed=embed, view=view)
 
 
-class PerfilView(discord.ui.View):
-    def __init__(self, jogador: dict, autor_id: int, aba_atual: str = "geral"):
-        super().__init__(timeout=120)
-        self.jogador = jogador
-        self.autor_id = autor_id
-        self.aba_atual = aba_atual
-        self._atualizar_estilos()
+async def iniciar_servidor_web():
+    app = web.Application()
 
-    def _atualizar_estilos(self):
-        for item in self.children:
-            if isinstance(item, discord.ui.Button):
-                item.style = (
-                    discord.ButtonStyle.primary
-                    if item.custom_id == self.aba_atual
-                    else discord.ButtonStyle.secondary
-                )
+    async def health(request):
+        return web.Response(text="OK")
 
-    async def _trocar_aba(self, interaction: discord.Interaction, aba: str):
-        if interaction.user.id != self.autor_id:
-            await interaction.response.send_message(
-                "Apenas quem abriu o perfil pode trocar de aba.", ephemeral=True
-            )
-            return
-        self.aba_atual = aba
-        self._atualizar_estilos()
-        embed = montar_perfil_embed(self.jogador, aba)
-        await interaction.response.edit_message(embed=embed, view=self)
+    app.router.add_get("/", health)
+    app.router.add_get("/health", health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.getenv("PORT", "10000"))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
 
-    @discord.ui.button(label="Geral", custom_id="geral")
-    async def btn_geral(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._trocar_aba(interaction, "geral")
 
-    @discord.ui.button(label="Inventário", custom_id="inventario")
-    async def btn_inventario(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._trocar_aba(interaction, "inventario")
+async def main():
+    token = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN")
+    if not token:
+        raise RuntimeError("Token do Discord não encontrado nas variáveis de ambiente.")
+    await iniciar_servidor_web()
+    async with bot:
+        await bot.start(token)
 
-    @discord.ui.button(label="Coliseu", custom_id="coliseu")
-    async def btn_coliseu(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._trocar_aba(interaction, "coliseu")
+
+if __name__ == "__main__":
+    import asyncio
+    asyncio.run(main())
