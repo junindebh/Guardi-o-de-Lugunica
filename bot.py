@@ -1,7 +1,12 @@
 import asyncio
 import os
-from typing import Optional
+import sys
+import threading
+import time
+import traceback
+from typing import Optional, Union
 
+import aiohttp
 import discord
 from aiohttp import web
 from discord import app_commands
@@ -9,17 +14,34 @@ from discord.ext import commands
 from motor.motor_asyncio import AsyncIOMotorClient
 
 MONGO_URI = os.getenv("MONGO_URI")
-mongo_client = (
-    AsyncIOMotorClient(MONGO_URI, serverSelectionTimeoutMS=5000)
-    if MONGO_URI
-    else None
-)
+_mongo_client: Optional[AsyncIOMotorClient] = None
+
+
+def obter_mongo_client() -> Optional[AsyncIOMotorClient]:
+    """Inicializa o cliente do MongoDB dentro do event loop ativo."""
+    global _mongo_client
+    if _mongo_client is None and MONGO_URI:
+        _mongo_client = AsyncIOMotorClient(
+            MONGO_URI,
+            serverSelectionTimeoutMS=5000,
+            connectTimeoutMS=5000,
+            socketTimeoutMS=10000,
+        )
+    return _mongo_client
 
 
 def obter_colecao_jogadores():
-    if mongo_client is None:
+    cliente = obter_mongo_client()
+    if cliente is None:
         raise RuntimeError("Variável MONGO_URI não configurada.")
-    return mongo_client["lugunica_rpg"]["jogadores"]
+    return cliente["lugunica_rpg"]["jogadores"]
+
+
+async def buscar_jogador(colecao, alvo_id: Union[int, str]):
+    jogador = await colecao.find_one({"_id": alvo_id})
+    if jogador is None and isinstance(alvo_id, int):
+        jogador = await colecao.find_one({"_id": str(alvo_id)})
+    return jogador
 
 
 async def handle_health(request: web.Request) -> web.Response:
@@ -161,45 +183,39 @@ def montar_perfil_embed(jogador: dict, aba: str = "geral") -> discord.Embed:
 
 
 class PerfilView(discord.ui.View):
-    def __init__(self, jogador: dict, autor_id: int, aba_atual: str = "geral"):
-        super().__init__(timeout=600)
+    """Botões de abas com custom_id persistente tratado em on_interaction (não expira)."""
+
+    def __init__(
+        self,
+        jogador: dict,
+        autor_id: int,
+        aba_atual: str = "geral",
+        alvo_id: Optional[Union[int, str]] = None,
+    ):
+        super().__init__(timeout=60)
         self.jogador = jogador
         self.autor_id = autor_id
         self.aba_atual = aba_atual
-        self._atualizar_estilos()
+        self.alvo_id = alvo_id if alvo_id is not None else jogador.get("_id", autor_id)
 
-    def _atualizar_estilos(self):
-        for item in self.children:
-            if isinstance(item, discord.ui.Button):
-                item.style = (
-                    discord.ButtonStyle.primary
-                    if item.custom_id == self.aba_atual
-                    else discord.ButtonStyle.secondary
-                )
-
-    async def _trocar_aba(self, interaction: discord.Interaction, aba: str):
-        if interaction.user.id != self.autor_id:
-            await interaction.response.send_message(
-                "Apenas quem abriu o perfil pode trocar de aba.",
-                ephemeral=True,
+        abas = [
+            ("Geral", "geral"),
+            ("Inventário", "inventario"),
+            ("Coliseu", "coliseu"),
+        ]
+        for rotulo, chave in abas:
+            estilo = (
+                discord.ButtonStyle.primary
+                if chave == self.aba_atual
+                else discord.ButtonStyle.secondary
             )
-            return
-        self.aba_atual = aba
-        self._atualizar_estilos()
-        embed = montar_perfil_embed(self.jogador, aba)
-        await interaction.response.edit_message(embed=embed, view=self)
-
-    @discord.ui.button(label="Geral", custom_id="geral")
-    async def btn_geral(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._trocar_aba(interaction, "geral")
-
-    @discord.ui.button(label="Inventário", custom_id="inventario")
-    async def btn_inventario(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._trocar_aba(interaction, "inventario")
-
-    @discord.ui.button(label="Coliseu", custom_id="coliseu")
-    async def btn_coliseu(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._trocar_aba(interaction, "coliseu")
+            self.add_item(
+                discord.ui.Button(
+                    label=rotulo,
+                    style=estilo,
+                    custom_id=f"perfil_aba:{chave}:{self.alvo_id}:{self.autor_id}",
+                )
+            )
 
 
 class ConfirmarResetView(discord.ui.View):
@@ -229,7 +245,10 @@ class ConfirmarResetView(discord.ui.View):
             return
 
         await interaction.response.defer()
-        resultado = await self.colecao.delete_one({"_id": self.alvo_id})
+        resultado = await asyncio.wait_for(
+            self.colecao.delete_one({"_id": self.alvo_id}),
+            timeout=6.0,
+        )
         self._desabilitar_botoes()
 
         if resultado.deleted_count > 0:
@@ -244,8 +263,9 @@ class ConfirmarResetView(discord.ui.View):
         if not await self._verificar_autor(interaction):
             return
 
+        await interaction.response.defer()
         self._desabilitar_botoes()
-        await interaction.response.edit_message(content="Reset cancelado.", view=self)
+        await interaction.edit_original_response(content="Reset cancelado.", view=self)
 
 
 @app_commands.command(
@@ -256,13 +276,15 @@ async def ping_command(interaction: discord.Interaction):
     await interaction.response.defer()
     latencia_ms = round(interaction.client.latency * 1000)
 
-    if mongo_client is None:
+    cliente = obter_mongo_client()
+    if cliente is None:
         status_db = "❌ Variável MONGO_URI não configurada"
     else:
         try:
-            await mongo_client.admin.command("ping")
+            await asyncio.wait_for(cliente.admin.command("ping"), timeout=4.0)
             status_db = "✅ Conectado ao MongoDB"
-        except Exception:
+        except Exception as erro:
+            print(f"Erro no ping do MongoDB: {erro}", flush=True)
             status_db = "⚠️ Bloqueado ou indisponível (libere o IP 0.0.0.0/0 no MongoDB Atlas)"
 
     await interaction.followup.send(
@@ -280,17 +302,18 @@ async def perfil_command(
     interaction: discord.Interaction,
     usuario: Optional[discord.Member] = None,
 ):
+    await interaction.response.defer()
+
     alvo = usuario or interaction.user
-    if mongo_client is None:
-        await interaction.response.send_message(
+    if obter_mongo_client() is None:
+        await interaction.followup.send(
             "Banco de dados não configurado no momento.",
             ephemeral=True,
         )
         return
 
-    await interaction.response.defer()
     colecao = obter_colecao_jogadores()
-    jogador = await colecao.find_one({"_id": alvo.id})
+    jogador = await asyncio.wait_for(buscar_jogador(colecao, alvo.id), timeout=6.0)
     if not jogador:
         await interaction.followup.send(
             f"Nenhum perfil encontrado para {alvo.mention}.",
@@ -299,7 +322,7 @@ async def perfil_command(
         return
 
     embed = montar_perfil_embed(jogador, "geral")
-    view = PerfilView(jogador, interaction.user.id, "geral")
+    view = PerfilView(jogador, interaction.user.id, "geral", alvo_id=alvo.id)
     await interaction.followup.send(embed=embed, view=view)
 
 
@@ -313,18 +336,19 @@ async def resetar_command(
     interaction: discord.Interaction,
     usuario: discord.Member,
 ):
-    if mongo_client is None:
-        await interaction.response.send_message(
+    await interaction.response.defer(ephemeral=True)
+
+    if obter_mongo_client() is None:
+        await interaction.followup.send(
             "Banco de dados não configurado no momento.",
             ephemeral=True,
         )
         return
 
-    await interaction.response.defer(ephemeral=True)
     colecao = obter_colecao_jogadores()
-    existe = await colecao.find_one(
-        {"_id": usuario.id},
-        projection={"_id": 1, "nome": 1},
+    existe = await asyncio.wait_for(
+        colecao.find_one({"_id": usuario.id}, projection={"_id": 1, "nome": 1}),
+        timeout=6.0,
     )
     if not existe:
         await interaction.followup.send(
@@ -351,8 +375,12 @@ class GuardiaoBot(commands.Bot):
         intents.members = True
         intents.message_content = True
         super().__init__(command_prefix="!", intents=intents)
-        self.web_runner = None
-        self.mongo_client = mongo_client
+        self.web_runner: Optional[web.AppRunner] = None
+        self.mongo_client = obter_mongo_client()
+        self._keepalive_task: Optional[asyncio.Task] = None
+        self._heartbeat_task: Optional[asyncio.Task] = None
+        self._ultimo_batimento = time.monotonic()
+        self._watchdog_ativo = True
 
     async def iniciar_servidor_web(self):
         if self.web_runner is not None:
@@ -360,12 +388,57 @@ class GuardiaoBot(commands.Bot):
         app = web.Application()
         app.router.add_get("/", handle_health)
         app.router.add_get("/health", handle_health)
+        app.router.add_get("/healthz", handle_health)
         self.web_runner = web.AppRunner(app)
         await self.web_runner.setup()
         porta = int(os.getenv("PORT", "10000"))
         site = web.TCPSite(self.web_runner, "0.0.0.0", porta)
         await site.start()
         print(f"Servidor web ativo na porta {porta}", flush=True)
+
+    def _iniciar_watchdog(self):
+        def _monitorar():
+            while self._watchdog_ativo:
+                time.sleep(10)
+                if not self._watchdog_ativo:
+                    break
+                atraso = time.monotonic() - self._ultimo_batimento
+                if atraso > 60:
+                    print(
+                        f"[WATCHDOG] Event loop travado por {atraso:.1f}s! Reiniciando processo...",
+                        flush=True,
+                    )
+                    frames = sys._current_frames()
+                    main_frame = frames.get(threading.main_thread().ident)
+                    if main_frame is not None:
+                        print("".join(traceback.format_stack(main_frame)), flush=True)
+                    os._exit(1)
+
+        t = threading.Thread(target=_monitorar, name="loop-watchdog", daemon=True)
+        t.start()
+
+    async def _loop_batimento(self):
+        while not self.is_closed():
+            self._ultimo_batimento = time.monotonic()
+            await asyncio.sleep(5)
+
+    async def _loop_keepalive(self):
+        await self.wait_until_ready()
+        url_base = os.getenv(
+            "RENDER_EXTERNAL_URL",
+            "https://guardiao-de-lugunica.onrender.com",
+        ).rstrip("/")
+        url_health = f"{url_base}/health"
+        timeout = aiohttp.ClientTimeout(total=10)
+
+        while not self.is_closed():
+            await asyncio.sleep(600)
+            try:
+                async with aiohttp.ClientSession(timeout=timeout) as session:
+                    async with session.get(url_health) as resp:
+                        await resp.read()
+            except Exception:
+                pass
 
     async def carregar_extensoes(self):
         carregados = set()
@@ -400,44 +473,84 @@ class GuardiaoBot(commands.Bot):
                 except Exception as erro:
                     print(f"Erro ao carregar {nome}: {erro}", flush=True)
 
-    async def setup_hook(self):
-        await self.iniciar_servidor_web()
-        await self.carregar_extensoes()
+    async def on_app_command_error(
+        self,
+        interaction: discord.Interaction,
+        error: app_commands.AppCommandError,
+    ):
+        causa = getattr(error, "original", error)
+        nome_cmd = getattr(interaction.command, "name", "desconhecido")
+        print(
+            f"[ERRO COMANDO] /{nome_cmd} por {interaction.user} ({interaction.user.id}): {causa}",
+            flush=True,
+        )
+        traceback.print_exception(type(causa), causa, causa.__traceback__)
 
-        if self.tree.get_command("ping") is None:
-            self.tree.add_command(ping_command)
-
-        if self.tree.get_command("perfil") is not None:
-            self.tree.remove_command("perfil")
-        self.tree.add_command(perfil_command)
-
-        if self.tree.get_command("resetar") is not None:
-            self.tree.remove_command("resetar")
-        self.tree.add_command(resetar_command)
+        if isinstance(error, app_commands.MissingPermissions):
+            texto = "❌ Você não tem permissão para usar este comando."
+        elif isinstance(error, app_commands.CommandOnCooldown):
+            texto = f"⏳ Aguarde `{error.retry_after:.1f}s` para usar este comando novamente."
+        else:
+            texto = f"⚠️ Ocorreu um erro ao executar `/{nome_cmd}`: `{type(causa).__name__}: {causa}`"
 
         try:
-            sincronizados = await self.tree.sync()
-            print(f"{len(sincronizados)} comando(s) sincronizado(s).", flush=True)
+            if not interaction.response.is_done():
+                await interaction.response.send_message(texto, ephemeral=True)
+            else:
+                await interaction.followup.send(texto, ephemeral=True)
+        except Exception as erro_envio:
+            print(f"Falha ao responder erro da interação: {erro_envio}", flush=True)
+
+    async def on_interaction(self, interaction: discord.Interaction):
+        if interaction.type != discord.InteractionType.component:
+            return
+
+        dados = interaction.data or {}
+        custom_id = str(dados.get("custom_id") or "")
+        if not custom_id.startswith("perfil_aba:"):
+            return
+
+        partes = custom_id.split(":")
+        if len(partes) != 4:
+            return
+
+        _, aba, alvo_str, autor_str = partes
+        try:
+            autor_id = int(autor_str)
+        except ValueError:
+            return
+
+        if interaction.user.id != autor_id:
+            if not interaction.response.is_done():
+                await interaction.response.send_message(
+                    "Apenas quem abriu o perfil pode trocar de aba.",
+                    ephemeral=True,
+                )
+            return
+
+        try:
+            if not interaction.response.is_done():
+                await interaction.response.defer()
+
+            try:
+                alvo_id: Union[int, str] = int(alvo_str)
+            except ValueError:
+                alvo_id = alvo_str
+
+            colecao = obter_colecao_jogadores()
+            jogador = await asyncio.wait_for(
+                buscar_jogador(colecao, alvo_id),
+                timeout=6.0,
+            )
+            if not jogador:
+                await interaction.followup.send(
+                    "Perfil não encontrado no banco de dados.",
+                    ephemeral=True,
+                )
+                return
+
+            embed = montar_perfil_embed(jogador, aba)
+            view = PerfilView(jogador, autor_id, aba, alvo_id=alvo_id)
+            await interaction.edit_original_response(embed=embed, view=view)
         except Exception as erro:
-            print(f"Erro ao sincronizar comandos: {erro}", flush=True)
-
-    async def on_ready(self):
-        print(f"Bot conectado como {self.user} (ID: {self.user.id})", flush=True)
-
-
-async def main():
-    token = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN")
-    if not token:
-        raise ValueError(
-            "Token não encontrado. Verifique a variável de ambiente DISCORD_TOKEN no Render."
-        )
-
-    bot = GuardiaoBot()
-    await bot.iniciar_servidor_web()
-
-    async with bot:
-        await bot.start(token)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+            print(f"Erro ao trocar aba do perfil: {erro}"
