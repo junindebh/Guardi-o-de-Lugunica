@@ -30,6 +30,14 @@ def obter_db():
     return _cliente_mongo["lugunica_rpg"]
 
 
+def verificar_em_combate(user_id: int) -> bool:
+    try:
+        import combate
+        return combate.usuario_em_combate(user_id)
+    except Exception:
+        return False
+
+
 RACAS = {
     "humano": {
         "nome": "Humano",
@@ -38,6 +46,7 @@ RACAS = {
         "mana": 60,
         "ataque": 12,
         "defesa": 12,
+        "espirito": 12,
         "agilidade": 12,
         "passiva_nome": "Versatilidade",
         "passiva_desc": "Recebe +10% de XP e Moedas ao vencer combates.",
@@ -50,6 +59,7 @@ RACAS = {
         "mana": 90,
         "ataque": 10,
         "defesa": 10,
+        "espirito": 16,
         "agilidade": 13,
         "passiva_nome": "Afinidade Espiritual",
         "passiva_desc": "Magias causam +15% de dano e regeneram Mana por turno.",
@@ -62,6 +72,7 @@ RACAS = {
         "mana": 40,
         "ataque": 16,
         "defesa": 13,
+        "espirito": 9,
         "agilidade": 10,
         "passiva_nome": "Chifre Desperto",
         "passiva_desc": "O Ataque físico sobe em +25% quando o HP cai abaixo de 50%.",
@@ -74,6 +85,7 @@ RACAS = {
         "mana": 45,
         "ataque": 14,
         "defesa": 10,
+        "espirito": 10,
         "agilidade": 16,
         "passiva_nome": "Instinto Selvagem",
         "passiva_desc": "Maior chance de acerto crítico e de esquiva em combate.",
@@ -144,9 +156,158 @@ ELEMENTOS = {
     },
 }
 
+GENEROS = {
+    "homem": {
+        "nome": "Homem",
+        "emoji": "♂️",
+        "titulo_cidadao": "Cidadão de Lugunica",
+        "titulo_bispo": "Bispo do Pecado",
+        "devoto_txt": "Devoto",
+    },
+    "mulher": {
+        "nome": "Mulher",
+        "emoji": "♀️",
+        "titulo_cidadao": "Cidadã de Lugunica",
+        "titulo_bispo": "Bispa do Pecado",
+        "devoto_txt": "Devota",
+    },
+    "sem_genero": {
+        "nome": "Sem Gênero",
+        "emoji": "💠",
+        "titulo_cidadao": "Habitante de Lugunica",
+        "titulo_bispo": "Arauto do Pecado",
+        "devoto_txt": "Seguidor(a)",
+    },
+}
+
+ALINHAMENTOS = {
+    "cidadao": {
+        "nome": "Cidadão de Lugunica",
+        "emoji": "🛡️",
+        "resumo": (
+            "Vive sob as leis do Reino do Dragão. Pode jurar lealdade aos **Acampamentos da Seleção Real**, "
+            "despertar **Proteções Divinas** de Od Laguna e firmar contratos com **Espíritos** com facilidade."
+        ),
+    },
+    "bispo": {
+        "nome": "Bispo do Pecado",
+        "emoji": "🌑",
+        "resumo": (
+            "Membro oculto do **Culto da Bruxa**. Escolhe uma **Bruxa do Pecado** para seguir, desperta "
+            "**Autoridades**, recebe afinidade com o **Evangelho** e usa o *Miasma* para fortalecer poderes e submeter **Majus**."
+        ),
+    },
+}
+
+BRUXAS = {
+    "echidna": {
+        "nome": "Echidna",
+        "titulo": "Bruxa da Ganância",
+        "pecado": "Ganância",
+        "emoji": "🦋",
+        "cor": 0x95A5A6,
+        "dadiva_nome": "Tomo da Sabedoria",
+        "descricao": "Busca todo o saber do mundo. Amplia a sintonia com o Evangelho, o poder arcano e defesas de avareza.",
+        "resumo_menu": "Pecado: Ganância • Sabedoria arcana, Evangelho e defesa",
+    },
+    "sekhmet": {
+        "nome": "Sekhmet",
+        "titulo": "Bruxa da Preguiça",
+        "pecado": "Preguiça",
+        "emoji": "🖐️",
+        "cor": 0x8E44AD,
+        "dadiva_nome": "Mão Invisível",
+        "descricao": "Poder avassalador sem esforço físico. Permite manifestar golpes ocultos da Mão Invisível em batalha.",
+        "resumo_menu": "Pecado: Preguiça • Golpes ocultos da Mão Invisível",
+    },
+    "minerva": {
+        "nome": "Minerva",
+        "titulo": "Bruxa da Ira",
+        "pecado": "Ira",
+        "emoji": "💢",
+        "cor": 0xE74C3C,
+        "dadiva_nome": "Fúria Distorcida",
+        "descricao": "Lamenta o mundo com os punhos. Converte fúria e Miasma em impacto bruto e vigor regenerativo.",
+        "resumo_menu": "Pecado: Ira • Converte fúria em impacto e regeneração",
+    },
+    "daphne": {
+        "nome": "Daphne",
+        "titulo": "Bruxa da Gula",
+        "pecado": "Gula",
+        "emoji": "🍽️",
+        "cor": 0xD35400,
+        "dadiva_nome": "Fome Insaciável",
+        "descricao": "Criadora das Mabestas. Drena vitalidade das presas e concede aptidão natural para domar e controlar Majus.",
+        "resumo_menu": "Pecado: Gula • Criadora das Mabestas; drena vigor e doma Majus",
+    },
+    "carmilla": {
+        "nome": "Carmilla",
+        "titulo": "Bruxa da Luxúria",
+        "pecado": "Luxúria",
+        "emoji": "🌹",
+        "cor": 0xE84393,
+        "dadiva_nome": "Noiva Sem Rosto",
+        "descricao": "Cativa os sentidos de quem a encara, reduzindo a precisão e a força ofensiva dos inimigos.",
+        "resumo_menu": "Pecado: Luxúria • Cativa inimigos reduzindo o ataque deles",
+    },
+    "typhon": {
+        "nome": "Typhon",
+        "titulo": "Bruxa da Soberba",
+        "pecado": "Soberba",
+        "emoji": "⚖️",
+        "cor": 0x27AE60,
+        "dadiva_nome": "Julgamento do Pecado",
+        "descricao": "Julga os culpados sem hesitar, desferindo sentenças críticas que ignoram parte da defesa inimiga.",
+        "resumo_menu": "Pecado: Soberba • Julgamento crítico que perfura defesas",
+    },
+    "satella": {
+        "nome": "Satella",
+        "titulo": "Bruxa da Inveja",
+        "pecado": "Inveja",
+        "emoji": "🌑",
+        "cor": 0x5B2C6F,
+        "dadiva_nome": "Sombras Devoradoras",
+        "descricao": "A Bruxa mais temida de Lugunica. Fortalece o domínio sobre sombras, Miasma denso e Memória da Morte.",
+        "resumo_menu": "Pecado: Inveja • Sombras devoradoras, Miasma e Retorno",
+    },
+    "pandora": {
+        "nome": "Pandora",
+        "titulo": "Bruxa da Vanglória",
+        "pecado": "Vanglória",
+        "emoji": "🕊️",
+        "cor": 0x5DADE2,
+        "dadiva_nome": "Reescrita da Ilusão",
+        "descricao": "Guia oculta do Culto. Distorce fenômenos a seu favor para escapar de golpes fatais e alterar o destino.",
+        "resumo_menu": "Pecado: Vanglória • Reescreve fenômenos para evitar danos",
+    },
+}
+
+KIT_INICIAL_ITENS = {
+    "appa": 3,
+    "agua_espiritual": 2,
+    "biscoito_viajante": 2,
+    "pedra_magica": 0,
+}
+
 CHANCE_YIN = 0.02
 CHANCE_YANG = 0.02
 MAX_TENTATIVAS_YINYANG = 5
+
+
+def ficha_esta_completa(jogador: Optional[dict]) -> bool:
+    if not jogador:
+        return False
+    raca_ok = jogador.get("raca") in RACAS
+    elem_ok = jogador.get("elemento") in ELEMENTOS
+    gen_ok = jogador.get("genero") in GENEROS
+    alin = jogador.get("alinhamento")
+    if alin == "cidadao":
+        alin_ok = True
+    elif alin == "bispo":
+        alin_ok = jogador.get("bruxa") in BRUXAS
+    else:
+        alin_ok = False
+    return bool(raca_ok and elem_ok and gen_ok and alin_ok)
 
 
 def criar_embed_loja_conveniencia(nome_usuario: str) -> discord.Embed:
@@ -171,10 +332,10 @@ def criar_embed_explicacao_jogo() -> discord.Embed:
             "O asfalto escuro desaparece. Quando você abre os olhos, o sol forte ilumina "
             "ruas de pedra, carruagens puxadas por dragões terrestres e meio-humanos por toda parte!\n\n"
             "**Como funciona a sua jornada no RPG:**\n"
-            "• ⚔️ **Caça e Evolução:** Enfrente Mabestas para ganhar **XP**, subir de **Nível** e juntar **Moedas**.\n"
-            "• 🧬 **Raça e Portão (Gate):** Sua **Raça** define seus atributos físicos e passiva; seu **Elemento** define sua magia.\n"
-            "• 🏕️ **Seleção Real e Poderes:** Entre em Acampamentos, compre itens e busque **Proteções Divinas** ou **Fatores de Bruxa**.\n"
-            "• 💀 **Retorno através da Morte:** Cair em batalha traz aprendizados, mas deixa marcas de *Miasma*."
+            "• ⚔️ **Caça e Evolução:** Enfrente Mabestas para ganhar **XP**, subir de **Nível** e distribuir **Pontos de Atributo**.\n"
+            "• 🧬 **Raça e Portão (Gate):** Sua **Raça** define seus status e habilidade de Estamina; seu **Elemento** define sua magia.\n"
+            "• ⚖️ **Luz ou Culto:** Viva como **Cidadão de Lugunica** (Seleção Real e Proteções Divinas) ou **Bispo do Pecado** (Bruxas, Evangelho e Autoridades).\n"
+            "• 💀 **Retorno através da Morte:** Cair em batalha traz aprendizados de combate, mas acumula *Miasma*."
         ),
         color=0x5865F2,
     )
@@ -189,7 +350,7 @@ def criar_embed_escolha_raca(raca_selecionada: Optional[str] = None) -> discord.
         linhas.append(
             f"{dados['emoji']} **{dados['nome']}**{destaque}\n"
             f"`❤️ {dados['hp']} HP` • `💧 {dados['mana']} Mana` • "
-            f"`⚔️ ATQ {dados['ataque']} | 🛡️ DEF {dados['defesa']} | 💨 AGI {dados['agilidade']}`\n"
+            f"`⚔️ ATQ {dados['ataque']} | 🛡️ DEF {dados['defesa']} | 🔮 ESP {dados['espirito']} | 💨 AGI {dados['agilidade']}`\n"
             f"*Passiva ({dados['passiva_nome']}):* {dados['passiva_desc']}"
         )
 
@@ -202,12 +363,12 @@ def criar_embed_escolha_raca(raca_selecionada: Optional[str] = None) -> discord.
 
     embed = discord.Embed(
         title="🧬 Etapa 1: Escolha sua Raça em Lugunica",
-        description="Cada raça possui atributos iniciais próprios e uma habilidade passiva única:\n\n"
+        description="Cada raça possui atributos iniciais próprios e uma habilidade única:\n\n"
         + "\n\n".join(linhas)
         + status_escolha,
         color=0x3498DB,
     )
-    embed.set_footer(text="Etapa 1 de 3 • Linhagem do Personagem")
+    embed.set_footer(text="Criação de Personagem • Linhagem")
     return embed
 
 
@@ -256,7 +417,7 @@ def criar_embed_raro_obtido(elemento_chave: str, tentativa_num: int) -> discord.
         ),
         color=elem["cor"],
     )
-    embed.set_footer(text="Confirme para finalizar sua ficha!")
+    embed.set_footer(text="Confirme seu elemento para avançar para a identidade do personagem!")
     return embed
 
 
@@ -281,7 +442,7 @@ def criar_embed_escolha_elemento_comum(
 
     status_escolha = (
         f"\n\n✅ **Selecionado:** {ELEMENTOS[elemento_selecionado]['emoji']} **{ELEMENTOS[elemento_selecionado]['nome']}** "
-        "— toque em **Confirmar Escolha** para concluir sua ficha!"
+        "— toque em **Confirmar Escolha** para continuar!"
         if elemento_selecionado
         else "\n\n👇 *Abra o menu abaixo para escolher seu Elemento e depois confirme.*"
     )
@@ -291,707 +452,86 @@ def criar_embed_escolha_elemento_comum(
         description=intro + "\n\n".join(linhas) + status_escolha,
         color=0xE67E22,
     )
-    embed.set_footer(text="Etapa 3 de 3 • Afinidade Mágica")
+    embed.set_footer(text="Criação de Personagem • Afinidade Mágica")
     return embed
 
 
-def criar_embed_perfil(jogador: dict, usuario_discord: discord.abc.User) -> discord.Embed:
-    raca_info = RACAS.get(jogador.get("raca", ""), None)
-    elem_info = ELEMENTOS.get(jogador.get("elemento", ""), None)
+def criar_embed_escolha_genero(
+    genero_selecionado: Optional[str] = None, atualizacao_ficha: bool = False
+) -> discord.Embed:
+    aviso_att = (
+        "🔄 **Atualização da sua Ficha:** Seus níveis, moedas e atributos atuais serão mantidos! Falta apenas definir sua identidade e caminho em Lugunica.\n\n"
+        if atualizacao_ficha
+        else ""
+    )
 
-    cor_embed = elem_info["cor"] if elem_info else discord.Color.blue()
-    nivel = jogador.get("nivel", 1)
-    xp = jogador.get("xp", 0)
-    xp_prox = nivel * 100
+    linhas = []
+    for chave, info in GENEROS.items():
+        destaque = " 👈 *(Selecionado)*" if chave == genero_selecionado else ""
+        linhas.append(
+            f"{info['emoji']} **{info['nome']}**{destaque}\n"
+            f"• Títulos no Reino / Culto: *{info['titulo_cidadao']}* ou *{info['titulo_bispo']}*"
+        )
+
+    status = (
+        f"\n\n✅ **Selecionado:** {GENEROS[genero_selecionado]['emoji']} **{GENEROS[genero_selecionado]['nome']}** "
+        "— toque em **Confirmar Escolha** para continuar!"
+        if genero_selecionado
+        else "\n\n👇 *Toque em uma das opções abaixo e depois confirme.*"
+    )
 
     embed = discord.Embed(
-        title=f"📜 Perfil de {jogador.get('nome', usuario_discord.display_name)}",
-        color=cor_embed,
+        title="🪪 Etapa 4: Identidade do Personagem",
+        description=(
+            aviso_att
+            + "Como o seu personagem será reconhecido nas terras de Lugunica? "
+            "*(Esta escolha adapta seus títulos e diálogos, sem alterar seus status de combate.)*\n\n"
+            + "\n\n".join(linhas)
+            + status
+        ),
+        color=0x3498DB,
     )
-    embed.set_thumbnail(url=usuario_discord.display_avatar.url)
-
-    texto_raca = (
-        f"{raca_info['emoji']} {raca_info['nome']}" if raca_info else "Indefinida"
-    )
-    if elem_info:
-        selo_raro = " ✨" if elem_info["raro"] else ""
-        texto_elem = f"{elem_info['emoji']} {elem_info['nome']}{selo_raro}"
-    else:
-        texto_elem = "Indefinido"
-
-    embed.add_field(name="🧬 Raça", value=texto_raca, inline=True)
-    embed.add_field(name="🔮 Portão", value=texto_elem, inline=True)
-    embed.add_field(
-        name="🏅 Rank / Nível",
-        value=f"Nível {nivel} (`{xp}/{xp_prox} XP`)",
-        inline=True,
-    )
-    embed.add_field(
-        name="❤️ Vitalidade (HP)",
-        value=f"{jogador.get('hp_atual', 100)}/{jogador.get('hp_max', 100)}",
-        inline=True,
-    )
-    embed.add_field(
-        name="💧 Mana",
-        value=f"{jogador.get('mana_atual', 50)}/{jogador.get('mana_max', 50)}",
-        inline=True,
-    )
-    embed.add_field(
-        name="🪙 Moedas",
-        value=f"{jogador.get('moedas', 0)}",
-        inline=True,
-    )
-
-    atq = jogador.get("ataque", raca_info["ataque"] if raca_info else 10)
-    defesa = jogador.get("defesa", raca_info["defesa"] if raca_info else 10)
-    agi = jogador.get("agilidade", raca_info["agilidade"] if raca_info else 10)
-    embed.add_field(
-        name="⚔️ Atributos",
-        value=f"ATQ: **{atq}** | DEF: **{defesa}** | AGI: **{agi}**",
-        inline=False,
-    )
-
-    if raca_info and elem_info:
-        embed.add_field(
-            name="✨ Habilidades Iniciais",
-            value=(
-                f"**Magia ({elem_info['magia_nome']}):** {elem_info['descricao']}\n"
-                f"**Passiva ({raca_info['passiva_nome']}):** {raca_info['passiva_desc']}"
-            ),
-            inline=False,
-        )
-
+    embed.set_footer(text="Criação de Personagem • Gênero")
     return embed
 
 
-async def finalizar_criacao_no_banco(
-    db, usuario: discord.abc.User, raca_chave: str, elemento_chave: str
-) -> dict:
-    raca = RACAS[raca_chave]
-    elem = ELEMENTOS[elemento_chave]
+def criar_embed_escolha_alinhamento(
+    genero_chave: str, alinhamento_selecionado: Optional[str] = None
+) -> discord.Embed:
+    gen = GENEROS.get(genero_chave, GENEROS["homem"])
+    cid = ALINHAMENTOS["cidadao"]
+    bis = ALINHAMENTOS["bispo"]
 
-    atual = await db.jogadores.find_one({"_id": usuario.id}) or {}
-    nivel = atual.get("nivel", 1)
-    xp = atual.get("xp", 0)
-    moedas = atual.get("moedas", 0)
+    dest_cid = " 👈 *(Selecionado)*" if alinhamento_selecionado == "cidadao" else ""
+    dest_bis = " 👈 *(Selecionado)*" if alinhamento_selecionado == "bispo" else ""
 
-    hp_max = raca["hp"] + (nivel - 1) * 15
-    mana_max = raca["mana"] + (nivel - 1) * 10
-    ataque = raca["ataque"] + (nivel - 1) * 2
-    defesa = raca["defesa"] + (nivel - 1) * 2
-    agilidade = raca["agilidade"] + (nivel - 1) * 2
+    if alinhamento_selecionado == "cidadao":
+        status = f"\n\n✅ **Selecionado:** 🛡️ **{gen['titulo_cidadao']}** — toque em **Confirmar Caminho** para finalizar sua ficha!"
+    elif alinhamento_selecionado == "bispo":
+        status = f"\n\n✅ **Selecionado:** 🌑 **{gen['titulo_bispo']}** — toque em **Confirmar Caminho** para escolher qual **Bruxa** você seguirá!"
+    else:
+        status = "\n\n👇 *Escolha seu destino nos botões abaixo e depois confirme.*"
 
-    dados_finais = {
-        "nome": usuario.display_name,
-        "raca": raca_chave,
-        "elemento": elemento_chave,
-        "nivel": nivel,
-        "xp": xp,
-        "moedas": moedas,
-        "hp_max": hp_max,
-        "hp_atual": hp_max,
-        "mana_max": mana_max,
-        "mana_atual": mana_max,
-        "ataque": ataque,
-        "defesa": defesa,
-        "agilidade": agilidade,
-        "magia_inicial": elem["magia_nome"],
-        "passiva": raca["passiva_nome"],
-        "criacao_concluida": True,
-    }
-
-    await db.jogadores.update_one(
-        {"_id": usuario.id},
-        {
-            "$set": dados_finais,
-            "$unset": {
-                "raca_temp": "",
-                "elemento_raro_temp": "",
-                "historico_roleta": "",
-                "tentativa_raro_num": "",
-            },
-        },
-        upsert=True,
+    embed = discord.Embed(
+        title="⚖️ Etapa 5: Qual Caminho Você Seguirá?",
+        description=(
+            "Diante das sombras e da glória deste novo mundo, dois destinos se abrem para você:\n\n"
+            f"{cid['emoji']} **{gen['titulo_cidadao']}**{dest_cid}\n"
+            f"{cid['resumo']}\n\n"
+            f"{bis['emoji']} **{gen['titulo_bispo']} (Culto da Bruxa)**{dest_bis}\n"
+            f"{bis['resumo']}"
+            f"{status}"
+        ),
+        color=0x71368A if alinhamento_selecionado == "bispo" else 0x2ECC71,
     )
-    dados_finais["_id"] = usuario.id
-    return dados_finais
-
-
-class ViewBaseAutor(discord.ui.View):
-    def __init__(self, autor_id: int, timeout: float = 600):
-        super().__init__(timeout=timeout)
-        self.autor_id = autor_id
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.autor_id:
-            await interaction.response.send_message(
-                "⚠️ Apenas quem iniciou esta criação pode usar estes botões! Use `/iniciar` para começar a sua.",
-                ephemeral=True,
-            )
-            return False
-        return True
-
-
-class ViewLojaConveniencia(ViewBaseAutor):
-    def __init__(self, autor_id: int):
-        super().__init__(autor_id)
-
-    @discord.ui.button(
-        label="Sair da Loja de Conveniência",
-        emoji="🏪",
-        style=discord.ButtonStyle.success,
-    )
-    async def botao_sair_loja(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        embed = criar_embed_explicacao_jogo()
-        await interaction.response.edit_message(
-            embed=embed, view=ViewExplicacaoJogo(self.autor_id)
-        )
-
-
-class ViewExplicacaoJogo(ViewBaseAutor):
-    def __init__(self, autor_id: int):
-        super().__init__(autor_id)
-
-    @discord.ui.button(
-        label="Criar Meu Personagem",
-        emoji="⚔️",
-        style=discord.ButtonStyle.primary,
-    )
-    async def botao_iniciar_ficha(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        embed = criar_embed_escolha_raca(None)
-        await interaction.response.edit_message(
-            embed=embed, view=ViewEscolhaRaca(self.autor_id)
-        )
-
-
-class MenuRaca(discord.ui.Select):
-    def __init__(self, raca_atual: Optional[str] = None):
-        opcoes = [
-            discord.SelectOption(
-                label=dados["nome"],
-                value=chave,
-                emoji=dados["emoji"],
-                description=dados["resumo_menu"],
-                default=(chave == raca_atual),
-            )
-            for chave, dados in RACAS.items()
-        ]
-        super().__init__(
-            placeholder="🧬 Toque aqui para escolher sua Raça...",
-            min_values=1,
-            max_values=1,
-            options=opcoes,
-            row=0,
-        )
-
-    async def callback(self, interaction: discord.Interaction):
-        view: ViewEscolhaRaca = self.view
-        view.raca_selecionada = self.values[0]
-        for opt in self.options:
-            opt.default = opt.value == view.raca_selecionada
-        view.botao_confirmar.disabled = False
-        embed = criar_embed_escolha_raca(view.raca_selecionada)
-        await interaction.response.edit_message(embed=embed, view=view)
-
-
-class ViewEscolhaRaca(ViewBaseAutor):
-    def __init__(self, autor_id: int, raca_selecionada: Optional[str] = None):
-        super().__init__(autor_id)
-        self.raca_selecionada = raca_selecionada
-        self.menu_raca = MenuRaca(raca_selecionada)
-        self.add_item(self.menu_raca)
-
-        self.botao_confirmar = discord.ui.Button(
-            label="Confirmar Escolha",
-            emoji="✅",
-            style=discord.ButtonStyle.success,
-            disabled=(raca_selecionada is None),
-            row=1,
-        )
-        self.botao_confirmar.callback = self.confirmar_raca
-        self.add_item(self.botao_confirmar)
-
-    async def confirmar_raca(self, interaction: discord.Interaction):
-        if not self.raca_selecionada:
-            await interaction.response.send_message(
-                "Selecione uma raça no menu antes de confirmar.", ephemeral=True
-            )
-            return
-
-        db = obter_db()
-        if db is None:
-            await interaction.response.send_message(
-                "❌ Banco de dados indisponível no momento.", ephemeral=True
-            )
-            return
-
-        await interaction.response.defer()
-
-        jogador = await db.jogadores.find_one({"_id": interaction.user.id}) or {}
-        tentativas = jogador.get(
-            "tentativas_yinyang_restantes", MAX_TENTATIVAS_YINYANG
-        )
-        historico = jogador.get("historico_roleta", [])
-
-        await db.jogadores.update_one(
-            {"_id": interaction.user.id},
-            {
-                "$set": {
-                    "nome": interaction.user.display_name,
-                    "raca_temp": self.raca_selecionada,
-                    "tentativas_yinyang_restantes": tentativas,
-                    "historico_roleta": historico,
-                }
-            },
-            upsert=True,
-        )
-
-        if tentativas <= 0:
-            embed = criar_embed_escolha_elemento_comum(None, veio_da_roleta=True)
-            nova_view = ViewEscolhaElementoComum(
-                self.autor_id, self.raca_selecionada, veio_da_roleta=True
-            )
-        else:
-            embed = criar_embed_roleta_yinyang(
-                self.raca_selecionada, tentativas, historico
-            )
-            nova_view = ViewRoletaYinYang(
-                self.autor_id, self.raca_selecionada, tentativas, historico
-            )
-
-        await interaction.edit_original_response(embed=embed, view=nova_view)
-
-
-class ViewRoletaYinYang(ViewBaseAutor):
-    def __init__(
-        self,
-        autor_id: int,
-        raca_chave: str,
-        tentativas_restantes: int,
-        historico: Optional[List[str]] = None,
-    ):
-        super().__init__(autor_id)
-        self.raca_chave = raca_chave
-        self.tentativas_restantes = tentativas_restantes
-        self.historico = list(historico or [])
-        self._trava = asyncio.Lock()
-        self._encerrada = False
-
-        self.botao_girar = discord.ui.Button(
-            label=f"Despertar Portão ({tentativas_restantes}/{MAX_TENTATIVAS_YINYANG})",
-            emoji="🎲",
-            style=discord.ButtonStyle.primary,
-        )
-        self.botao_girar.callback = self.girar_portao
-        self.add_item(self.botao_girar)
-
-    async def girar_portao(self, interaction: discord.Interaction):
-        if self._trava.locked() or self._encerrada:
-            await interaction.response.defer()
-            return
-
-        async with self._trava:
-            db = obter_db()
-            if db is None:
-                await interaction.response.send_message(
-                    "❌ Banco de dados indisponível no momento.", ephemeral=True
-                )
-                return
-
-            await interaction.response.defer()
-
-            jogador = await db.jogadores.find_one({"_id": interaction.user.id}) or {}
-            restantes_db = jogador.get(
-                "tentativas_yinyang_restantes", self.tentativas_restantes
-            )
-
-            if restantes_db <= 0:
-                self._encerrada = True
-                embed = criar_embed_escolha_elemento_comum(None, veio_da_roleta=True)
-                await interaction.edit_original_response(
-                    embed=embed,
-                    view=ViewEscolhaElementoComum(
-                        self.autor_id, self.raca_chave, veio_da_roleta=True
-                    ),
-                )
-                return
-
-            tentativa_atual = (MAX_TENTATIVAS_YINYANG - restantes_db) + 1
-            novas_restantes = restantes_db - 1
-            self.tentativas_restantes = novas_restantes
-
-            sorteio = random.random()
-            if sorteio < CHANCE_YIN:
-                raro_obtido = "yin"
-            elif sorteio < (CHANCE_YIN + CHANCE_YANG):
-                raro_obtido = "yang"
-            else:
-                raro_obtido = None
-
-            if raro_obtido:
-                self._encerrada = True
-                elem = ELEMENTOS[raro_obtido]
-                self.historico.append(
-                    f"• `{tentativa_atual}ª tentativa:` ✨ **{elem['emoji']} {elem['nome']} despertou!**"
-                )
-                await db.jogadores.update_one(
-                    {"_id": interaction.user.id},
-                    {
-                        "$set": {
-                            "tentativas_yinyang_restantes": novas_restantes,
-                            "historico_roleta": self.historico,
-                            "elemento_raro_temp": raro_obtido,
-                            "tentativa_raro_num": tentativa_atual,
-                        }
-                    },
-                    upsert=True,
-                )
-                embed = criar_embed_raro_obtido(raro_obtido, tentativa_atual)
-                await interaction.edit_original_response(
-                    embed=embed,
-                    view=ViewConfirmarRaro(
-                        self.autor_id, self.raca_chave, raro_obtido
-                    ),
-                )
-                return
-
-            self.historico.append(
-                f"• `{tentativa_atual}ª tentativa:` 💨 Apenas mana comum circulou pelo Portão."
-            )
-            await db.jogadores.update_one(
-                {"_id": interaction.user.id},
-                {
-                    "$set": {
-                        "tentativas_yinyang_restantes": novas_restantes,
-                        "historico_roleta": self.historico,
-                    }
-                },
-                upsert=True,
-            )
-
-            if novas_restantes <= 0:
-                self._encerrada = True
-                embed = criar_embed_escolha_elemento_comum(None, veio_da_roleta=True)
-                await interaction.edit_original_response(
-                    embed=embed,
-                    view=ViewEscolhaElementoComum(
-                        self.autor_id, self.raca_chave, veio_da_roleta=True
-                    ),
-                )
-            else:
-                self.botao_girar.label = (
-                    f"Despertar Portão ({novas_restantes}/{MAX_TENTATIVAS_YINYANG})"
-                )
-                embed = criar_embed_roleta_yinyang(
-                    self.raca_chave, novas_restantes, self.historico
-                )
-                await interaction.edit_original_response(embed=embed, view=self)
-
-
-class ViewConfirmarRaro(ViewBaseAutor):
-    def __init__(self, autor_id: int, raca_chave: str, elemento_raro: str):
-        super().__init__(autor_id)
-        self.raca_chave = raca_chave
-        self.elemento_raro = elemento_raro
-
-    @discord.ui.button(
-        label="Confirmar Elemento Raro",
-        emoji="✅",
-        style=discord.ButtonStyle.success,
-    )
-    async def confirmar_raro(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        db = obter_db()
-        if db is None:
-            await interaction.response.send_message(
-                "❌ Banco de dados indisponível no momento.", ephemeral=True
-            )
-            return
-
-        await interaction.response.defer()
-        ficha = await finalizar_criacao_no_banco(
-            db, interaction.user, self.raca_chave, self.elemento_raro
-        )
-        embed = criar_embed_perfil(ficha, interaction.user)
-        await interaction.edit_original_response(
-            content="🎉 **Seu despertar em Lugunica foi concluído!** Aqui está sua ficha:",
-            embed=embed,
-            view=None,
-        )
-
-    @discord.ui.button(
-        label="Escolher Elemento Comum",
-        emoji="🔄",
-        style=discord.ButtonStyle.secondary,
-    )
-    async def trocar_para_comum(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        db = obter_db()
-        if db is not None:
-            await interaction.response.defer()
-            await db.jogadores.update_one(
-                {"_id": interaction.user.id},
-                {"$unset": {"elemento_raro_temp": "", "tentativa_raro_num": ""}},
-            )
-            embed = criar_embed_escolha_elemento_comum(None, veio_da_roleta=False)
-            await interaction.edit_original_response(
-                embed=embed,
-                view=ViewEscolhaElementoComum(
-                    self.autor_id, self.raca_chave, veio_da_roleta=False
-                ),
-            )
-        else:
-            embed = criar_embed_escolha_elemento_comum(None, veio_da_roleta=False)
-            await interaction.response.edit_message(
-                embed=embed,
-                view=ViewEscolhaElementoComum(
-                    self.autor_id, self.raca_chave, veio_da_roleta=False
-                ),
-            )
-
-
-class MenuElementoComum(discord.ui.Select):
-    def __init__(self, elemento_atual: Optional[str] = None):
-        chaves_comuns = ["fogo", "agua", "vento", "terra"]
-        opcoes = [
-            discord.SelectOption(
-                label=ELEMENTOS[chave]["nome"],
-                value=chave,
-                emoji=ELEMENTOS[chave]["emoji"],
-                description=ELEMENTOS[chave]["resumo_menu"],
-                default=(chave == elemento_atual),
-            )
-            for chave in chaves_comuns
-        ]
-        super().__init__(
-            placeholder="🔥 Toque aqui para escolher seu Elemento...",
-            min_values=1,
-            max_values=1,
-            options=opcoes,
-            row=0,
-        )
-
-    async def callback(self, interaction: discord.Interaction):
-        view: ViewEscolhaElementoComum = self.view
-        view.elemento_selecionado = self.values[0]
-        for opt in self.options:
-            opt.default = opt.value == view.elemento_selecionado
-        view.botao_confirmar.disabled = False
-        embed = criar_embed_escolha_elemento_comum(
-            view.elemento_selecionado, veio_da_roleta=view.veio_da_roleta
-        )
-        await interaction.response.edit_message(embed=embed, view=view)
-
-
-class ViewEscolhaElementoComum(ViewBaseAutor):
-    def __init__(
-        self,
-        autor_id: int,
-        raca_chave: str,
-        elemento_selecionado: Optional[str] = None,
-        veio_da_roleta: bool = True,
-    ):
-        super().__init__(autor_id)
-        self.raca_chave = raca_chave
-        self.elemento_selecionado = elemento_selecionado
-        self.veio_da_roleta = veio_da_roleta
-
-        self.menu_elemento = MenuElementoComum(elemento_selecionado)
-        self.add_item(self.menu_elemento)
-
-        self.botao_confirmar = discord.ui.Button(
-            label="Confirmar Escolha",
-            emoji="✅",
-            style=discord.ButtonStyle.success,
-            disabled=(elemento_selecionado is None),
-            row=1,
-        )
-        self.botao_confirmar.callback = self.confirmar_elemento
-        self.add_item(self.botao_confirmar)
-
-    async def confirmar_elemento(self, interaction: discord.Interaction):
-        if not self.elemento_selecionado:
-            await interaction.response.send_message(
-                "Selecione um elemento no menu antes de confirmar.", ephemeral=True
-            )
-            return
-
-        db = obter_db()
-        if db is None:
-            await interaction.response.send_message(
-                "❌ Banco de dados indisponível no momento.", ephemeral=True
-            )
-            return
-
-        await interaction.response.defer()
-        ficha = await finalizar_criacao_no_banco(
-            db, interaction.user, self.raca_chave, self.elemento_selecionado
-        )
-        embed = criar_embed_perfil(ficha, interaction.user)
-        await interaction.edit_original_response(
-            content="🎉 **Seu despertar em Lugunica foi concluído!** Aqui está sua ficha:",
-            embed=embed,
-            view=None,
-        )
-
-
-def montar_etapa_criacao(
-    usuario: discord.abc.User, jogador: Optional[dict]
-) -> Tuple[discord.Embed, discord.ui.View]:
-    jogador = jogador or {}
-    raca_temp = jogador.get("raca_temp")
-    raro_temp = jogador.get("elemento_raro_temp")
-
-    if raca_temp in RACAS and raro_temp in ("yin", "yang"):
-        tentativa_num = jogador.get("tentativa_raro_num", 1)
-        return (
-            criar_embed_raro_obtido(raro_temp, tentativa_num),
-            ViewConfirmarRaro(usuario.id, raca_temp, raro_temp),
-        )
-
-    if raca_temp in RACAS:
-        tentativas = jogador.get(
-            "tentativas_yinyang_restantes", MAX_TENTATIVAS_YINYANG
-        )
-        historico = jogador.get("historico_roleta", [])
-        if tentativas <= 0:
-            return (
-                criar_embed_escolha_elemento_comum(None, veio_da_roleta=True),
-                ViewEscolhaElementoComum(usuario.id, raca_temp, veio_da_roleta=True),
-            )
-        return (
-            criar_embed_roleta_yinyang(raca_temp, tentativas, historico),
-            ViewRoletaYinYang(usuario.id, raca_temp, tentativas, historico),
-        )
-
-    return (
-        criar_embed_loja_conveniencia(usuario.display_name),
-        ViewLojaConveniencia(usuario.id),
-    )
-
-
-class Registro(commands.Cog):
-    def __init__(self, bot: commands.Bot):
-        self.bot = bot
-
-    async def cog_app_command_error(
-        self,
-        interaction: discord.Interaction,
-        error: app_commands.AppCommandError,
-    ):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            msg = f"⏳ Aguarde `{error.retry_after:.1f}s` antes de usar este comando novamente."
-            if interaction.response.is_done():
-                await interaction.followup.send(msg, ephemeral=True)
-            else:
-                await interaction.response.send_message(msg, ephemeral=True)
-            return
-        raise error
-
-    @app_commands.command(
-        name="iniciar",
-        description="Saia da loja de conveniência e desperte sua Raça e Portão em Lugunica",
-    )
-    @app_commands.checks.cooldown(1, 3.0, key=lambda i: i.user.id)
-    async def iniciar(self, interaction: discord.Interaction):
-        db = obter_db()
-        if db is None:
-            await interaction.response.send_message(
-                "❌ Banco de dados não configurado. Verifique a variável `MONGO_URI` no Render.",
-                ephemeral=True,
-            )
-            return
-
-        await interaction.response.defer()
-
-        try:
-            jogador = await db.jogadores.find_one({"_id": interaction.user.id})
-        except Exception as erro:
-            await interaction.followup.send(
-                f"⚠️ Erro ao conectar ao MongoDB: `{erro}`"
-            )
-            return
-
-        if jogador and (
-            jogador.get("criacao_concluida")
-            or (jogador.get("raca") and jogador.get("elemento"))
-        ):
-            embed = criar_embed_perfil(jogador, interaction.user)
-            await interaction.followup.send(
-                "✅ Você já saiu da loja de conveniência e despertou sua ficha em Lugunica!",
-                embed=embed,
-            )
-            return
-
-        embed, view = montar_etapa_criacao(interaction.user, jogador)
-        await interaction.followup.send(embed=embed, view=view)
-
-    @app_commands.command(
-        name="perfil",
-        description="Exibe sua ficha completa, Raça, Portão e status no Reino de Lugunica",
-    )
-    @app_commands.describe(usuario="Veja o perfil de outro jogador (opcional)")
-    @app_commands.checks.cooldown(1, 3.0, key=lambda i: i.user.id)
-    async def perfil(
-        self,
-        interaction: discord.Interaction,
-        usuario: Optional[discord.Member] = None,
-    ):
-        db = obter_db()
-        if db is None:
-            await interaction.response.send_message(
-                "❌ Banco de dados não configurado. Verifique a variável `MONGO_URI` no Render.",
-                ephemeral=True,
-            )
-            return
-
-        await interaction.response.defer()
-        alvo = usuario or interaction.user
-
-        try:
-            jogador = await db.jogadores.find_one({"_id": alvo.id})
-        except Exception as erro:
-            await interaction.followup.send(
-                f"⚠️ Erro ao conectar ao MongoDB: `{erro}`"
-            )
-            return
-
-        ficha_pronta = bool(
-            jogador
-            and (
-                jogador.get("criacao_concluida")
-                or (jogador.get("raca") and jogador.get("elemento"))
-            )
-        )
-
-        if not ficha_pronta:
-            if alvo.id != interaction.user.id:
-                await interaction.followup.send(
-                    f"🏪 **{alvo.display_name}** ainda não saiu da loja de conveniência para despertar em Lugunica!"
-                )
-                return
-
-            embed, view = montar_etapa_criacao(interaction.user, jogador)
-            await interaction.followup.send(embed=embed, view=view)
-            return
-
-        embed = criar_embed_perfil(jogador, alvo)
-        await interaction.followup.send(embed=embed)
-
-
-async def setup(bot: commands.Bot):
-    if "perfil" in bot.extensions:
-        await bot.unload_extension("perfil")
-    elif "Perfil" in bot.cogs:
-        await bot.remove_cog("Perfil")
-
-    if bot.tree.get_command("perfil") is not None:
-        bot.tree.remove_command("perfil")
-
-    await bot.add_cog(Registro(bot))
+    embed.set_footer(text="Criação de Personagem • Alinhamento")
+    return embed
+
+
+def criar_embed_escolha_bruxa(bruxa_selecionada: Optional[str] = None) -> discord.Embed:
+    linhas = []
+    for chave, b in BRUXAS.items():
+        destaque = " 👈 *(Selecionada)*" if chave == bruxa_selecionada else ""
+        linhas.append(
+            f"{b['emoji']} **{b['nome']} — {b['titulo']}**{destaque}\n"
+            f"*Dádiva ({b['dadiva_
