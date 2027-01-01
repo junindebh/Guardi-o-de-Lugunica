@@ -6,23 +6,36 @@ import time
 import traceback
 from typing import Optional, Union
 
-import aiohttp
 import discord
-from aiohttp import web
 from discord import app_commands
 from discord.ext import commands
 from motor.motor_asyncio import AsyncIOMotorClient
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    if os.path.isfile(".env"):
+        with open(".env", encoding="utf-8") as _arq_env:
+            for _linha in _arq_env:
+                _linha = _linha.strip()
+                if _linha and not _linha.startswith("#") and "=" in _linha:
+                    _chave, _valor = _linha.split("=", 1)
+                    os.environ.setdefault(
+                        _chave.strip(),
+                        _valor.strip().strip("'\""),
+                    )
 
 MONGO_URI = os.getenv("MONGO_URI")
 _mongo_client: Optional[AsyncIOMotorClient] = None
 
 
 def obter_mongo_client() -> Optional[AsyncIOMotorClient]:
-    """Inicializa o cliente do MongoDB dentro do event loop ativo."""
     global _mongo_client
-    if _mongo_client is None and MONGO_URI:
+    uri = os.getenv("MONGO_URI") or MONGO_URI
+    if _mongo_client is None and uri:
         _mongo_client = AsyncIOMotorClient(
-            MONGO_URI,
+            uri,
             serverSelectionTimeoutMS=5000,
             connectTimeoutMS=5000,
             socketTimeoutMS=10000,
@@ -42,10 +55,6 @@ async def buscar_jogador(colecao, alvo_id: Union[int, str]):
     if jogador is None and isinstance(alvo_id, int):
         jogador = await colecao.find_one({"_id": str(alvo_id)})
     return jogador
-
-
-async def handle_health(request: web.Request) -> web.Response:
-    return web.Response(text="Bot online!")
 
 
 def truncar(texto: Optional[str], maximo: int = 950) -> str:
@@ -183,8 +192,6 @@ def montar_perfil_embed(jogador: dict, aba: str = "geral") -> discord.Embed:
 
 
 class PerfilView(discord.ui.View):
-    """Botões de abas com custom_id persistente tratado em on_interaction (não expira)."""
-
     def __init__(
         self,
         jogador: dict,
@@ -246,7 +253,7 @@ class ConfirmarResetView(discord.ui.View):
 
         await interaction.response.defer()
         resultado = await asyncio.wait_for(
-            self.colecao.delete_one({"_id": self.alvo_id}),
+            self.colecao.delete_many({"_id": {"$in": [self.alvo_id, str(self.alvo_id)]}}),
             timeout=6.0,
         )
         self._desabilitar_botoes()
@@ -346,10 +353,7 @@ async def resetar_command(
         return
 
     colecao = obter_colecao_jogadores()
-    existe = await asyncio.wait_for(
-        colecao.find_one({"_id": usuario.id}, projection={"_id": 1, "nome": 1}),
-        timeout=6.0,
-    )
+    existe = await asyncio.wait_for(buscar_jogador(colecao, usuario.id), timeout=6.0)
     if not existe:
         await interaction.followup.send(
             f"O jogador {usuario.mention} não tem perfil na coleção `jogadores`.",
@@ -375,26 +379,9 @@ class GuardiaoBot(commands.Bot):
         intents.members = True
         intents.message_content = True
         super().__init__(command_prefix="!", intents=intents)
-        self.web_runner: Optional[web.AppRunner] = None
         self.mongo_client = obter_mongo_client()
-        self._keepalive_task: Optional[asyncio.Task] = None
-        self._heartbeat_task: Optional[asyncio.Task] = None
         self._ultimo_batimento = time.monotonic()
         self._watchdog_ativo = True
-
-    async def iniciar_servidor_web(self):
-        if self.web_runner is not None:
-            return
-        app = web.Application()
-        app.router.add_get("/", handle_health)
-        app.router.add_get("/health", handle_health)
-        app.router.add_get("/healthz", handle_health)
-        self.web_runner = web.AppRunner(app)
-        await self.web_runner.setup()
-        porta = int(os.getenv("PORT", "10000"))
-        site = web.TCPSite(self.web_runner, "0.0.0.0", porta)
-        await site.start()
-        print(f"Servidor web ativo na porta {porta}", flush=True)
 
     def _iniciar_watchdog(self):
         def _monitorar():
@@ -421,24 +408,6 @@ class GuardiaoBot(commands.Bot):
         while not self.is_closed():
             self._ultimo_batimento = time.monotonic()
             await asyncio.sleep(5)
-
-    async def _loop_keepalive(self):
-        await self.wait_until_ready()
-        url_base = os.getenv(
-            "RENDER_EXTERNAL_URL",
-            "https://guardiao-de-lugunica.onrender.com",
-        ).rstrip("/")
-        url_health = f"{url_base}/health"
-        timeout = aiohttp.ClientTimeout(total=10)
-
-        while not self.is_closed():
-            await asyncio.sleep(600)
-            try:
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.get(url_health) as resp:
-                        await resp.read()
-            except Exception:
-                pass
 
     async def carregar_extensoes(self):
         carregados = set()
@@ -557,10 +526,8 @@ class GuardiaoBot(commands.Bot):
             traceback.print_exc()
 
     async def setup_hook(self):
-        await self.iniciar_servidor_web()
         self._ultimo_batimento = time.monotonic()
-        self._heartbeat_task = asyncio.create_task(self._loop_batimento())
-        self._keepalive_task = asyncio.create_task(self._loop_keepalive())
+        asyncio.create_task(self._loop_batimento())
         self._iniciar_watchdog()
 
         self.tree.on_error = self.on_app_command_error
@@ -585,31 +552,9 @@ class GuardiaoBot(commands.Bot):
     async def on_ready(self):
         print(f"Bot conectado como {self.user} (ID: {self.user.id})", flush=True)
 
-    async def close(self):
-        self._watchdog_ativo = False
-        for tarefa in (self._heartbeat_task, self._keepalive_task):
-            if tarefa is not None:
-                tarefa.cancel()
-        if self.web_runner is not None:
-            await self.web_runner.cleanup()
-            self.web_runner = None
-        await super().close()
-
 
 async def main():
     discord.utils.setup_logging()
     token = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN")
     if not token:
         raise ValueError(
-            "Token não encontrado. Verifique a variável de ambiente DISCORD_TOKEN no Render."
-        )
-
-    bot = GuardiaoBot()
-    await bot.iniciar_servidor_web()
-
-    async with bot:
-        await bot.start(token, reconnect=True)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
